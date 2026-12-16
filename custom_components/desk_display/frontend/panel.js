@@ -192,7 +192,7 @@ export class DeskDisplayPanel extends HTMLElement {
     try {
       const result=await this._hass.callWS({type:'desk_display/diagnostics',entry_id:device.id});
       Object.assign(device,result);
-      const diagnostics=this.shadowRoot.querySelector('#diagnostic-details');if(diagnostics)diagnostics.textContent=`WLAN ${result.rssi??'?'} dBm · Speicher ${result.free_heap??'?'} Bytes · Laufzeit ${result.uptime??'?'} s · Neustartgrund ${result.reset_reason??'?'} · Bildaufbau ${result.render_ms??'?'} ms · Übertragung ${result.transfer_ms??'?'} ms / ${result.transfer_bytes??'?'} Bytes · Kameraalter ${result.camera_age??'?'} s`;
+      const diagnostics=this.shadowRoot.querySelector('#diagnostic-details');if(diagnostics)diagnostics.textContent=`WLAN ${result.rssi??'?'} dBm · Speicher ${result.free_heap??'?'} Bytes · Laufzeit ${result.uptime??'?'} s · Neustartgrund ${result.reset_reason??'?'} · Neustarts ${result.boots??'?'} (Watchdog ${result.watchdog_resets??'?'}, Brownout ${result.brownouts??'?'}) · WLAN-Trennungen ${result.wifi_disconnects??'?'} · Bildaufbau ${result.render_ms??'?'} ms · Übertragung ${result.transfer_ms??'?'} ms / ${result.transfer_bytes??'?'} Bytes · Kameraalter ${result.camera_age??'?'} s`;
       if(device!==this.devices[this.selected])return;
       const target=this.shadowRoot.querySelector('#device-status');
       if(target)target.textContent=`${result.connected?'Verbunden':'Offline'} · Firmware ${result.firmware??'unbekannt'} · letzte Datenbestätigung ${result.age??'?'} s her`;

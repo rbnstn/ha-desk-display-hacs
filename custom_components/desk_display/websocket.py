@@ -183,7 +183,7 @@ def diagnostics(hass,connection,msg):
     connection.send_result(msg['id'],{'connected':coordinator.last_update_success,'firmware':data.get('version','unbekannt'),
         'brightness_control':bool(data.get('brightness_control')),'ota_update':bool(data.get('ota_update')),
         'age':round(__import__('time').monotonic()-coordinator.last_confirmed_at) if coordinator.last_confirmed_at else None,
-        **{key:data.get(key) for key in ('rssi','free_heap','min_free_heap','uptime','reset_reason','boot_id','sleeping')},
+        **{key:data.get(key) for key in ('rssi','free_heap','min_free_heap','uptime','reset_reason','boot_id','sleeping','boots','watchdog_resets','brownouts','panics','silence_restarts','wifi_disconnects','wifi_disconnect_reason')},
         'render_ms':getattr(coordinator,'last_render_ms',None),'transfer_ms':getattr(coordinator,'last_transfer_ms',None),
         'transfer_bytes':getattr(coordinator,'last_transfer_bytes',0),
         'camera_age':getattr(getattr(coordinator,'media',None),'readiness',lambda:{})().get('age'),

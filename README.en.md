@@ -10,6 +10,11 @@
 
 *These images come from the actual renderer using sample values. They are not photographs of a physical device. The project is actively developed and currently targets the E32R35T only. The designer currently uses German labels; the instructions below include the corresponding labels.*
 
+## New in 0.32.0 · Firmware 0.10.0
+
+- **Stability:** The firmware watches its main loop with a watchdog and reboots itself if it hangs. After 2 minutes without contact it restarts Wi-Fi and the web server; after 10 minutes the display restarts. Previously a display could drop off Wi-Fi without any on-screen hint until power was disconnected. If Home Assistant is unreachable for more than 10 minutes, the display restarts every 10 minutes.
+- **Diagnostics:** New diagnostic entities show the last reset reason (watchdog, crash, brownout) and persistent counters for restarts, watchdog resets, brownouts, crashes, silence restarts and Wi-Fi disconnects. A brownout reset points to a weak power supply or cable. These require firmware 0.10.0.
+
 ## New in 0.31.0
 
 [Interactive demo](https://rbnstn.github.io/ha-desk-display-hacs/) · [Browser installation and recovery](https://rbnstn.github.io/ha-desk-display-hacs/install.html)
@@ -135,7 +140,7 @@ The wallbox circle is hidden without a wallbox sensor. Power remains visible wit
 
 - **Integration:** download the HACS update, restart HA and reload the designer. If old fields remain visible, use `⌘ + Shift + R` on macOS or `Ctrl + F5` on Windows/Linux.
 - **Firmware:** under **Display → Firmware aktualisieren → Updates prüfen**, inspect installed and available versions. Download the matching E32R35T `.bin` from the [release](https://github.com/rbnstn/ha-desk-display-hacs/releases), select it and install. Wi-Fi updates require installed firmware 0.6.0 or later. Update older versions over USB first.
-- Firmware 0.9.0 supports device Wi-Fi setup and sleep mode. Integration 0.31.0 adds HA-side designer features and does not require a newer firmware version.
+- Firmware 0.9.0 supports device Wi-Fi setup and sleep mode; firmware 0.10.0 adds a watchdog, self-recovery and diagnostic counters (recommended). The designer features of integration 0.32.0 do not require a newer firmware.
 - Publishing an integration release automatically builds firmware and attaches the `.bin`, SHA-256 checksum and metadata. Several integration releases may use the same firmware version.
 
 ## Personal templates, notifications and backups

@@ -56,4 +56,3 @@ class RegionReceiver {
   size_t size_=0, pixels_=0;
   bool valid_=false, rle_=false;
 };
-

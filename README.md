@@ -11,6 +11,11 @@
 *Diese Bilder stammen aus dem tatsächlichen Renderer mit Beispielwerten. Sie sind keine Fotos eines physischen Geräts. Das Projekt wird aktiv entwickelt; die Geräteunterstützung ist auf das E32R35T begrenzt.*
 
 
+## Neu in 0.32.0 · Firmware 0.10.0
+
+- **Stabilität:** Die Firmware überwacht ihre Hauptschleife per Watchdog und startet bei einem Hänger selbst neu. Bei Funkstille werden WLAN und Webserver nach 2 Minuten neu gestartet, nach 10 Minuten startet das Display neu. Zuvor konnte ein Display ohne Anzeige-Hinweis dauerhaft aus dem WLAN fallen, bis die Stromversorgung getrennt wurde. Ist Home Assistant länger als 10 Minuten nicht erreichbar, startet das Display alle 10 Minuten neu.
+- **Diagnose:** Neue Diagnose-Entitäten zeigen den Grund des letzten Neustarts (Watchdog, Absturz, Unterspannung) und Zähler für Neustarts, Watchdog-Neustarts, Unterspannung, Abstürze, Neustarts nach Funkstille und WLAN-Trennungen. Die Zähler bleiben über Neustarts erhalten. Der Neustartgrund „Unterspannung“ deutet auf ein schwaches Netzteil oder Kabel hin. Die Funktionen benötigen Firmware 0.10.0.
+
 ## Neu in 0.31.0
 
 [Interaktive Demo](https://rbnstn.github.io/ha-desk-display-hacs/) · [Browserinstallation und Wiederherstellung](https://rbnstn.github.io/ha-desk-display-hacs/install.html)
@@ -134,7 +139,7 @@ Ohne Wallboxsensor erscheint kein Wallboxkreis. Ohne SOC-Sensor bleibt die Leist
 
 - **Integration:** Update in HACS herunterladen, Home Assistant neu starten und den Designer neu laden. Bei veralteten Feldern am Mac `⌘ + Shift + R`, unter Windows/Linux `Strg + F5` verwenden.
 - **Firmware:** Unter **Display → Firmware aktualisieren → Updates prüfen** installierte und verfügbare Versionen ansehen. Die passende E32R35T `.bin` vom [Release](https://github.com/rbnstn/ha-desk-display-hacs/releases) herunterladen, auswählen und installieren. WLAN-Updates setzen eine vorhandene Firmware ab 0.6.0 voraus. Bei älteren Versionen zuerst per USB aktualisieren.
-- Firmware 0.9.0 unterstützt WLAN-Einrichtung und Ruhemodus. Die Integration 0.31.0 ergänzt die Designerfunktionen auf der HA-Seite; dafür ist kein neuer Firmwarestand nötig.
+- Firmware 0.9.0 unterstützt WLAN-Einrichtung und Ruhemodus; Firmware 0.10.0 ergänzt Watchdog, Selbstheilung und Diagnosezähler (empfohlen). Die Designerfunktionen der Integration 0.32.0 benötigen keinen neueren Firmwarestand.
 - Jeder veröffentlichte Integrationsrelease baut die Firmware automatisch und hängt `.bin`, SHA-256-Prüfsumme und Metadaten an. Die Firmwareversion kann bei mehreren Integrationsreleases gleich bleiben.
 
 ## Eigene Vorlagen, Meldungen und Sicherungen

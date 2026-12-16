@@ -9,6 +9,7 @@
 #include <memory>
 #include <new>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <freertos/task.h>
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -26,6 +27,32 @@ WebServer server(80);
 String configuredSsid,configuredPassword,deviceKey,discoveryHost;
 SleepController sleepControl;
 bool mdnsActive=false,needsNetworkSetup=false;
+// The loop task is watched so a hung server/Wi-Fi call reboots the display instead of freezing it.
+constexpr uint32_t kWatchdogSeconds=30;
+bool watchdogActive=false;
+inline void feedWatchdog(){if(watchdogActive)esp_task_wdt_reset();}
+// Health counters survive reboots so a later hang can be diagnosed from Home Assistant.
+uint32_t healBoots=0,healWatchdog=0,healBrownout=0,healPanic=0,healSilence=0;
+volatile uint32_t wifiDisconnects=0;
+volatile uint8_t lastDisconnectReason=0;
+void recordBoot(int reason){
+  Preferences prefs;prefs.begin("desk-health",false);
+  const bool planned=prefs.getBool("planned",false);
+  healBoots=prefs.getUInt("boots",0)+1;healWatchdog=prefs.getUInt("wdt",0);healBrownout=prefs.getUInt("brown",0);
+  healPanic=prefs.getUInt("panic",0);healSilence=prefs.getUInt("silence",0);
+  if(reason==5||reason==6||reason==7)++healWatchdog;
+  else if(reason==9)++healBrownout;
+  else if(reason==4)++healPanic;
+  else if(reason==3&&planned)++healSilence;
+  prefs.putUInt("boots",healBoots);prefs.putUInt("wdt",healWatchdog);prefs.putUInt("brown",healBrownout);
+  prefs.putUInt("panic",healPanic);prefs.putUInt("silence",healSilence);prefs.putBool("planned",false);prefs.end();
+}
+void plannedRestart(){
+  Preferences prefs;prefs.begin("desk-health",false);prefs.putBool("planned",true);prefs.end();
+  delay(100);ESP.restart();
+}
+void pauseWatchdog(){if(watchdogActive)esp_task_wdt_delete(NULL);}
+void resumeWatchdog(){if(watchdogActive)esp_task_wdt_add(NULL);}
 int bootResetReason=0;
 uint32_t reconnectAt=0;
 
@@ -81,7 +108,7 @@ void configureNetwork() {
     configuredSsid=ssid;configuredPassword=password;deviceKey=key;needsNetworkSetup=false;
     portal.sendHeader("Cache-Control","no-store");portal.send(200,"text/html; charset=utf-8","<h1>Verbunden</h1><p>Display kann jetzt in Home Assistant eingerichtet werden.</p><p>IP: "+WiFi.localIP().toString()+"</p>");done=true;
   });
-  portal.begin();while(!done){portal.handleClient();delay(2);}delay(500);portal.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);
+  portal.begin();while(!done){feedWatchdog();portal.handleClient();delay(2);}delay(500);portal.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);
 }
 void advertiseDisplay() {
   MDNS.end();mdnsActive=MDNS.begin(discoveryHost.c_str());
@@ -97,7 +124,7 @@ size_t frameCursor=0;
 bool debugEnabled=false;
 bool hasFrame = false;
 constexpr char kFirmwareMarker[]="desk_display:E32R35T:1";
-constexpr char kFirmwareVersion[]="desk_display_version:0.9.0";
+constexpr char kFirmwareVersion[]="desk_display_version:0.10.0";
 int backlightPercent=100;
 bool otaReceiving=false,otaReady=false,otaFailed=false;
 size_t otaBytes=0;
@@ -207,7 +234,9 @@ void calibrateTouch(bool force = false) {
   if (force || preferences.getBytesLength("calibration") != sizeof(calibration)) {
     screen.fillScreen(TFT_BLACK);
     screen.drawString("Touch each corner as indicated", 20, 120);
+    pauseWatchdog();
     screen.calibrateTouch(calibration, TFT_CYAN, TFT_BLACK, 15);
+    resumeWatchdog();
     preferences.putBytes("calibration", calibration, sizeof(calibration));
   } else {
     preferences.getBytes("calibration", calibration, sizeof(calibration));
@@ -227,6 +256,7 @@ void closeUpload() {
 }
 
 void handleUpload() {
+  feedWatchdog();
   HTTPUpload& upload = server.upload();
   if (upload.status == UPLOAD_FILE_START) {
     closeUpload();
@@ -290,6 +320,7 @@ int coordinate(const char* name) {
 }
 
 void handleRegion() {
+  feedWatchdog();
   HTTPUpload& upload=server.upload();
   if (upload.status==UPLOAD_FILE_START) {
     if (regionStarted) { regionFailed=true; regionReceiving=false; return; }
@@ -349,6 +380,7 @@ bool drawJpegBlock(int16_t x,int16_t y,uint16_t width,uint16_t height,uint16_t* 
 }
 
 void handleJpeg() {
+  feedWatchdog();
   HTTPUpload& upload=server.upload();
   if (upload.status==UPLOAD_FILE_START) {
     if (jpegStarted) { jpegFailed=true; jpegReceiving=false; return; }
@@ -449,7 +481,9 @@ void setup() {
   timerAlarmWrite(cpuTimer,1003,true);
   timerAlarmDisable(cpuTimer);
   screen.drawString("Desk Display - connecting to Wi-Fi", 20, 20);
-  bootResetReason=static_cast<int>(esp_reset_reason());loadNetwork();
+  bootResetReason=static_cast<int>(esp_reset_reason());recordBoot(bootResetReason);
+  WiFi.onEvent([](arduino_event_id_t event,arduino_event_info_t info){if(event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED){++wifiDisconnects;lastDisconnectReason=info.wifi_sta_disconnected.reason;}});
+  loadNetwork();
   discoveryHost="desk-display-"+String(static_cast<uint32_t>(ESP.getEfuseMac()),HEX)+String(static_cast<uint32_t>(ESP.getEfuseMac()>>32),HEX);discoveryHost.replace(":","");discoveryHost.toLowerCase();
   WiFi.setHostname(discoveryHost.c_str());WiFi.mode(WIFI_STA);WiFi.setSleep(false);WiFi.setAutoReconnect(true);
   if(configuredSsid.length())WiFi.begin(configuredSsid.c_str(),configuredPassword.c_str());
@@ -476,7 +510,7 @@ void setup() {
             ",\"brightness_control\":true,\"ota_update\":true,\"status_heartbeat\":true,\"brightness\":"+String(backlightPercent)+
             ",\"firmware_marker\":\""+String(kFirmwareMarker)+"\"}";
     info.remove(info.length()-1);
-    info+=",\"rssi\":"+String(WiFi.RSSI())+",\"free_heap\":"+String(ESP.getFreeHeap())+",\"min_free_heap\":"+String(ESP.getMinFreeHeap())+",\"uptime\":"+String(millis()/1000)+",\"reset_reason\":"+String(bootResetReason)+",\"boot_id\":\""+bootId+"\",\"sleep_control\":true,\"sleeping\":"+String(sleepControl.sleeping?"true":"false")+"}";
+    info+=",\"rssi\":"+String(WiFi.RSSI())+",\"free_heap\":"+String(ESP.getFreeHeap())+",\"min_free_heap\":"+String(ESP.getMinFreeHeap())+",\"uptime\":"+String(millis()/1000)+",\"reset_reason\":"+String(bootResetReason)+",\"boots\":"+String(healBoots)+",\"watchdog_resets\":"+String(healWatchdog)+",\"brownouts\":"+String(healBrownout)+",\"panics\":"+String(healPanic)+",\"silence_restarts\":"+String(healSilence)+",\"wifi_disconnects\":"+String(wifiDisconnects)+",\"wifi_disconnect_reason\":"+String(lastDisconnectReason)+",\"watchdog\":true,\"boot_id\":\""+bootId+"\",\"sleep_control\":true,\"sleeping\":"+String(sleepControl.sleeping?"true":"false")+"}";
     server.send(200, "application/json", info);
   });
   server.on("/api/frame", HTTP_POST, finishUpload, handleUpload);
@@ -517,6 +551,7 @@ void setup() {
     server.send(200,"text/plain","Firmware accepted; rebooting");
     delay(300);ESP.restart();
   },[]() {
+    feedWatchdog();
     HTTPUpload& upload=server.upload();
     if(upload.status==UPLOAD_FILE_START) {
       otaFailed=!authenticated();otaReady=false;otaBytes=0;
@@ -558,6 +593,8 @@ void setup() {
   });
   server.onNotFound([]() { server.send(404, "text/plain", "Not found"); });
   server.begin();
+  lastContactAt=millis();
+  esp_task_wdt_init(kWatchdogSeconds,true);esp_task_wdt_add(NULL);watchdogActive=true;
   screen.drawString("Add this IP in Home Assistant:", 20, 60);
   screen.drawString(WiFi.localIP().toString(), 20, 90);
   Serial.print("Desk Display IP: ");
@@ -565,19 +602,32 @@ void setup() {
 }
 
 void loop() {
+  feedWatchdog();
   server.handleClient();
   // Release BOOT after 3 seconds for calibration, after 8 for Wi-Fi setup.
   static uint32_t bootPressedAt=0;
   if(digitalRead(0)==LOW){if(!bootPressedAt)bootPressedAt=millis();}
   else if(bootPressedAt){
     uint32_t held=millis()-bootPressedAt;bootPressedAt=0;
-    if(held>=8000){hasFrame=false;touchPending=false;frameRevision="";configureNetwork();server.begin();advertiseDisplay();sleepControl.wake(millis());}
+    if(held>=8000){hasFrame=false;touchPending=false;frameRevision="";pauseWatchdog();configureNetwork();resumeWatchdog();server.begin();advertiseDisplay();sleepControl.wake(millis());}
     else if(held>=3000)calibrateTouch(true);
   }
   if(WiFi.status()!=WL_CONNECTED){
     if(mdnsActive){MDNS.end();mdnsActive=false;}
     if(millis()-reconnectAt>15000){reconnectAt=millis();WiFi.reconnect();}
   }else if(!mdnsActive)advertiseDisplay();
+  // Self-heal a Wi-Fi link that reports "connected" but no longer carries traffic.
+  // HA sends frames or heartbeats regularly, so long silence means the link or server is dead.
+  static uint32_t silenceHealedAt=0;
+  const uint32_t silentFor=millis()-lastContactAt;
+  if(silentFor>600000UL){Serial.println("No contact for 10 minutes, restarting");plannedRestart();}
+  if(silentFor>120000UL && millis()-silenceHealedAt>120000UL){
+    silenceHealedAt=millis();
+    Serial.println("No contact for 2 minutes, restarting Wi-Fi and server");
+    WiFi.disconnect(false);WiFi.reconnect();
+    server.close();server.begin();
+    MDNS.end();mdnsActive=false;
+  }
   if(sleepControl.tick(millis()))setBrightness(backlightPercent);
   static uint32_t touchCheckedAt=0;
   if (!uploading && !regionReceiving && !jpegReceiving && millis()-touchCheckedAt>=33) {

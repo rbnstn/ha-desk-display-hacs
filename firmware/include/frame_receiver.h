@@ -32,4 +32,3 @@ class FrameReceiver {
   bool pending_ = false;
   bool valid_ = true;
 };
-

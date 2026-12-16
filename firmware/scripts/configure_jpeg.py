@@ -15,4 +15,3 @@ for name, value in (('JD_FASTDECODE', 2), ('JD_TBLCLIP', 1)):
 if text != config.read_text():
     config.write_text(text)
 print('JPEG: fast Huffman tables, workspace 9644 bytes')
-
