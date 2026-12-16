@@ -47,6 +47,11 @@ void recordBoot(int reason){
   prefs.putUInt("boots",healBoots);prefs.putUInt("wdt",healWatchdog);prefs.putUInt("brown",healBrownout);
   prefs.putUInt("panic",healPanic);prefs.putUInt("silence",healSilence);prefs.putBool("planned",false);prefs.end();
 }
+String resetText(int reason){
+  const char* names[]={"?","Netzstart","Reset-Taste","Software","Absturz","INT-WDT","Task-WDT","WDT","Deep Sleep","Brownout","SDIO"};
+  const int r=reason>=0&&reason<=10?reason:0;
+  return String("Neustart: ")+names[r]+" | Boots "+healBoots+" WDT "+healWatchdog+" Brownout "+healBrownout+" Absturz "+healPanic;
+}
 void plannedRestart(){
   Preferences prefs;prefs.begin("desk-health",false);prefs.putBool("planned",true);prefs.end();
   delay(100);ESP.restart();
@@ -77,7 +82,10 @@ void loadNetwork() {
   if(configuredSsid.startsWith("YOUR_"))configuredSsid="";
   if(!validKey(deviceKey)){deviceKey=randomHex(24);needsNetworkSetup=true;}
 }
-void configureNetwork() {
+// automatic=true: boot-time fallback. With stored credentials the portal then ends by itself as soon as
+// the stored network is reachable and restarts the device after 5 minutes, so a short router outage
+// can never leave the display stuck in setup mode.
+void configureNetwork(bool automatic=false) {
   server.stop();MDNS.end();mdnsActive=false;
   WiFi.mode(WIFI_AP_STA);
   String apName="DeskDisplay-"+WiFi.macAddress().substring(12);apName.replace(":","");
@@ -86,6 +94,7 @@ void configureNetwork() {
   screen.fillScreen(TFT_BLACK);screen.setTextColor(TFT_WHITE,TFT_BLACK);
   screen.drawString("WLAN einrichten",16,20,2);screen.drawString(apName,16,55,2);
   screen.drawString("Passwort: "+apPassword,16,85,2);
+  screen.drawString(resetText(bootResetReason),16,285,1);
   screen.drawString("Browser: http://192.168.4.1",16,120,2);
   WebServer portal(80);bool done=false;
   auto page=[&](const String& message){
@@ -108,7 +117,13 @@ void configureNetwork() {
     configuredSsid=ssid;configuredPassword=password;deviceKey=key;needsNetworkSetup=false;
     portal.sendHeader("Cache-Control","no-store");portal.send(200,"text/html; charset=utf-8","<h1>Verbunden</h1><p>Display kann jetzt in Home Assistant eingerichtet werden.</p><p>IP: "+WiFi.localIP().toString()+"</p>");done=true;
   });
-  portal.begin();while(!done){feedWatchdog();portal.handleClient();delay(2);}delay(500);portal.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);
+  const bool canRetry=automatic && configuredSsid.length() && !needsNetworkSetup;
+  const uint32_t portalStarted=millis();
+  portal.begin();while(!done){
+    feedWatchdog();portal.handleClient();delay(2);
+    if(canRetry && WiFi.status()==WL_CONNECTED)break;
+    if(canRetry && millis()-portalStarted>300000UL){delay(100);ESP.restart();}
+  }delay(500);portal.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);
 }
 void advertiseDisplay() {
   MDNS.end();mdnsActive=MDNS.begin(discoveryHost.c_str());
@@ -124,7 +139,7 @@ size_t frameCursor=0;
 bool debugEnabled=false;
 bool hasFrame = false;
 constexpr char kFirmwareMarker[]="desk_display:E32R35T:1";
-constexpr char kFirmwareVersion[]="desk_display_version:0.10.0";
+constexpr char kFirmwareVersion[]="desk_display_version:0.10.1";
 int backlightPercent=100;
 bool otaReceiving=false,otaReady=false,otaFailed=false;
 size_t otaBytes=0;
@@ -482,14 +497,15 @@ void setup() {
   timerAlarmDisable(cpuTimer);
   screen.drawString("Desk Display - connecting to Wi-Fi", 20, 20);
   bootResetReason=static_cast<int>(esp_reset_reason());recordBoot(bootResetReason);
+  screen.drawString(resetText(bootResetReason),20,45,1);
   WiFi.onEvent([](arduino_event_id_t event,arduino_event_info_t info){if(event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED){++wifiDisconnects;lastDisconnectReason=info.wifi_sta_disconnected.reason;}});
   loadNetwork();
   discoveryHost="desk-display-"+String(static_cast<uint32_t>(ESP.getEfuseMac()),HEX)+String(static_cast<uint32_t>(ESP.getEfuseMac()>>32),HEX);discoveryHost.replace(":","");discoveryHost.toLowerCase();
   WiFi.setHostname(discoveryHost.c_str());WiFi.mode(WIFI_STA);WiFi.setSleep(false);WiFi.setAutoReconnect(true);
   if(configuredSsid.length())WiFi.begin(configuredSsid.c_str(),configuredPassword.c_str());
   uint32_t wifiStarted=millis();
-  while(configuredSsid.length() && WiFi.status()!=WL_CONNECTED && millis()-wifiStarted<20000)delay(100);
-  if(WiFi.status()!=WL_CONNECTED || needsNetworkSetup){screen.drawString("WLAN Einrichtung startet.",16,155,2);configureNetwork();}
+  while(configuredSsid.length() && WiFi.status()!=WL_CONNECTED && millis()-wifiStarted<45000)delay(100);
+  if(WiFi.status()!=WL_CONNECTED || needsNetworkSetup){screen.drawString("WLAN Einrichtung startet.",16,155,2);configureNetwork(true);}
   sleepControl.wake(millis());advertiseDisplay();
   String deviceId = WiFi.macAddress();
   deviceId.replace(":", "");
